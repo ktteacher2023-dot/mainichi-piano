@@ -1478,7 +1478,7 @@ details.adv summary{font-size:12.5px;font-weight:900;color:var(--ink2);cursor:po
     <div id="rsMsg" class="authMsg" role="status"></div>
   </div>
   <div class="legal"><a href="terms.html" target="_blank">利用規約</a>・<a href="privacy.html" target="_blank">プライバシーポリシー</a>・<a href="tokushoho.html" target="_blank">特定商取引法に基づく表記</a></div>
-  <div class="legal verTag">v2026.11.24-1</div>
+  <div class="legal verTag">v2026.11.30-1</div>
 </div>
 
 <!-- 本体 -->
@@ -7564,7 +7564,7 @@ async function viewSettings(m){
       <span class="muted" style="flex:1">「保存」でアプリに反映されます</span><button class="btn g" id="cSave">保存</button></div>
     ${ntCardHTML()}${roomsTeachersHTML(invites)}${calCardHTML()}${DEMO_MULTI ? `<div class="card"><button class="btn w" id="asStaff">${ti('eye', 18)}講師の画面を見てみる（見本）</button></div>` : ''}
     <div class="row" style="justify-content:center;margin-top:8px;gap:18px;flex-wrap:wrap"><button class="linkBtn" id="suShow">${ti('flag', 16)}「はじめの準備」をもう一度出す</button>${DEMO ? '' : `<button class="linkBtn" id="logoutBtn2">${ti('door', 16)}ログアウト</button>`}</div>
-    <div class="verTag">先生の画面 v2026.11.24-1</div>`;
+    <div class="verTag">先生の画面 v2026.11.30-1</div>`;
   m.innerHTML = h;
   $('suShow').addEventListener('click', () => { try{ localStorage.removeItem(SETUP_KEY()); }catch(e){} SETUP_FORCE = true; goTab('today'); });
   /* 保存の バーは なにか かえた ときだけ 出す（あいた すきまや 重なりを ださない） */
@@ -7689,6 +7689,52 @@ if(new URLSearchParams(location.search).has('paid')){
 .sxOn{display:flex;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 .sxOn .grow{flex:1;display:flex;flex-direction:column}.sxOn small{color:var(--ink2);font-size:11.5px}
 .sxNote{font-size:11.5px;color:var(--ink2);margin-top:6px;line-height:1.6}</style>
+<script>
+/* ===== ピアノの 音（録音した 本物の ピアノ・2026-11-30）
+   けいてぃ（11/30）「この音をしっかりしたピアノの音にして。これは子どもの方も同じ」
+   ・同じ フォルダの piano/ に、A1〜C8 を 3半音ごとに 26こ（mp3・ぜんぶで 約0.8MB）。あいだの 音は 近い 録音の 高さを かえて 鳴らす
+   ・はじめて 使う ときに 読みこむ（つぎからは ブラウザに のこる）。読みこめない ときは 前の 音（つくった 音）で 鳴らす
+   ・録音：tonejs-instruments の piano（MIT ライセンス）を 短く して 音量を そろえた もの */
+const PIANO = (() => {
+  const BASE = 'piano/', NAMES = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'];
+  const LIST = []; for(let m = 33; m <= 108; m++) if([0, 3, 6, 9].includes(m % 12)) LIST.push(m);
+  const nameOf = m => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+  const near = m => LIST.reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a);
+  const buf = {}, loading = {};
+  let failed = 0;
+  function load(ac, s){
+    if(buf[s]) return Promise.resolve(buf[s]);
+    if(!loading[s]) loading[s] = fetch(BASE + nameOf(s) + '.mp3').then(r => { if(!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
+      .then(a => new Promise((res, rej) => { const p = ac.decodeAudioData(a, res, rej); if(p && p.then) p.then(res, rej); }))
+      .then(b => (buf[s] = b))
+      .catch(e => { delete loading[s]; failed++; throw e; });
+    return loading[s];
+  }
+  /* つかう 音を 先に 読みこむ（midi の ならび） */
+  function prep(ac, midis){
+    if(!ac || failed > 6) return Promise.resolve();
+    const need = [...new Set((midis || []).filter(m => m >= 21 && m <= 108).map(near))];
+    return Promise.all(need.map(s => load(ac, s).catch(() => null))).then(() => {});
+  }
+  const ready = midis => (midis || []).every(m => m < 21 || m > 108 || buf[near(m)]);
+  /* 鳴らす。録音が まだ ないときは false（よぶ がわで つくった 音に する） */
+  function play(ac, dest, midi, at, dur, vel = 1){
+    if(midi < 21 || midi > 108) return false;
+    const s = near(midi), b = buf[s];
+    if(!b){ load(ac, s).catch(() => {}); return false; }
+    const src = ac.createBufferSource(); src.buffer = b;
+    const rate = Math.pow(2, (midi - s) / 12); src.playbackRate.value = rate;
+    const g = ac.createGain(), peak = 0.62 * Math.max(0.2, Math.min(1, vel));
+    const off = at + Math.max(0.15, dur);   /* 音符の 長さで けんばんを はなす（ダンパー） */
+    g.gain.setValueAtTime(peak, at); g.gain.setValueAtTime(peak, off); g.gain.setTargetAtTime(0.0001, off, 0.1);
+    src.connect(g); g.connect(dest);
+    const end = Math.min(off + 0.8, at + (b.duration - 0.012) / rate);
+    src.start(at, 0.012); src.stop(Math.max(at + 0.05, end));
+    return true;
+  }
+  return { prep, ready, play };
+})();
+</script>
 <script>
 /* ===== がくふ（MusicXML）を みる・きく：MPS（2026-10-13）
    先生が入れた MusicXML を、子どもの おだいの 画面に 楽譜で 出す。
@@ -7816,6 +7862,7 @@ const MPS = (() => {
     return ac;
   }
   function tone(midi, at, dur, vel = 1){
+    if(typeof PIANO !== 'undefined' && PIANO.play(ac, master, midi, at, dur, vel)) return;   /* 本物の ピアノの 録音（2026-11-30） */
     const f = 440 * Math.pow(2, (midi - 69) / 12), len = Math.min(3, Math.max(0.25, dur * 1.15) + 0.3);
     const g = ac.createGain(); g.connect(master);
     const peak = 0.16 * vel * (midi < 48 ? 1.15 : 1);
@@ -7953,9 +8000,17 @@ const MPS = (() => {
       playing = false; cancelAnimationFrame(raf); btn.classList.remove('on'); btn.textContent = pos > 0 && pos < ev.length ? '▶ つづきから' : '▶ きいてみる';
       if(master){ const old = master; master = ac.createGain(); master.gain.value = 0.9; master.connect(comp); old.gain.setTargetAtTime(0.0001, ac.currentTime, 0.03); setTimeout(() => old.disconnect(), 400); }
     };
-    const play = () => {
-      if(!ev.length) return;
+    const allMidi = [...new Set(ev.flatMap(e => e.notes.map(n => n.midi)))];
+    let preparing = false;
+    try{ if(typeof PIANO !== 'undefined') PIANO.prep(audio(), allMidi); }catch(e){}
+    const play = async () => {
+      if(!ev.length || preparing) return;
       audio(); if(pos >= ev.length) pos = 0;
+      if(typeof PIANO !== 'undefined' && !PIANO.ready(allMidi)){
+        preparing = true; btn.textContent = 'ピアノの音を じゅんびちゅう…';
+        await Promise.race([PIANO.prep(ac, allMidi), new Promise(r => setTimeout(r, 8000))]);
+        preparing = false;
+      }
       playing = true; btn.classList.add('on'); btn.textContent = '■ とめる';
       goto(pos); osmd.cursor.show(); light();
       const sw = secW(), base = ev[pos].t;
