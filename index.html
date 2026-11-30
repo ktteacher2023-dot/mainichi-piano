@@ -3507,7 +3507,7 @@ ruby rt{font-weight:700;color:#6E5B50}
    ・同じ地図に 教室みんなの主人公（ニックネーム・順位なし）
    ・おうちのひと：予定・振替・おしらせ・れんらくちょう
    ========================================================= */
-const APP_VER = 'v2026.11.24-1';   /* なおしたら かならず あげる（アップした ものが あたらしいか、おうちのかた→設定の いちばん したで たしかめられる） */
+const APP_VER = 'v2026.11.30-1';   /* なおしたら かならず あげる（アップした ものが あたらしいか、おうちのかた→設定の いちばん したで たしかめられる） */
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* 教室だより（v2026.10.27-1）：先生の 画面（teacher.html）と おなじ 一文・おなじ 写真の きまり */
@@ -14548,7 +14548,7 @@ function stOdaiHTML(){
       return `<div class="stOd${done ? ' done' : ''}" data-od="${esc(o.id)}"><div class="t"><b>${esc(stOdaiTitle(o))}</b>${o.h ? `<small>${esc(o.h)}</small>` : ''}</div>
         ${n > REP_DOTS ? `<div class="reps cnt"><button type="button" class="rp big${done ? ' on' : ''}" data-k="${got}" aria-label="${got + 1}回め">${done ? stIc('check') : '＋1'}</button><span class="cntTx"><b>${got}</b> / ${n}回</span><span class="cntBar"><i style="width:${Math.round(got / n * 100)}%"></i></span></div>`
           : `<div class="reps">${Array.from({ length: n }, (_, k) => `<button type="button" class="rp${k < got ? ' on' : ''}" data-k="${k}" aria-label="${k + 1}回め">${k < got ? stIc('check') : k + 1}</button>`).join('')}</div>`}
-        ${kzHas(o) ? `<button type="button" class="stLinkBtn sm" data-kz="${i}">${ti('eye', 16)}譜例を見る</button><div class="stKz" data-kzbox="${i}"></div>` : ''}${!kzHas(o) && o.sx && typeof MPS !== 'undefined' ? `<button type="button" class="stLinkBtn sm" data-sxv="${i}">${ti('eye', 16)}楽譜を見る・聞く</button>` : ''}</div>`; }).join('')}</section>`;
+        ${kzHas(o) ? `<button type="button" class="stLinkBtn sm" data-kz="${i}">${ti('eye', 16)}譜例を見る</button><div class="stKz" data-kzbox="${i}"></div>` : ''}${!kzHas(o) && o.sx && typeof MPS !== 'undefined' ? `<button type="button" class="stLinkBtn sm" data-sxv="${i}">${ti('eye', 16)}楽譜を見る・聞く</button>${isAdult() ? `<button type="button" class="stLinkBtn sm" data-sxf="${i}">${ti('note', 16)}光るけんばんで見る</button>` : ''}` : ''}</div>`; }).join('')}</section>`;
 }
 async function stRep(odEl, k){
   const id = odEl.dataset.od, o = odaiList().find(x => x.id === id); if(!o) return;
@@ -14648,6 +14648,8 @@ function wireStudio(b){
   on('stMapBtn', () => { jrMap = true; goHome(); });
   b.querySelectorAll('.stOd .rp').forEach(x => x.addEventListener('click', () => stRep(x.closest('.stOd'), +x.dataset.k)));
   b.querySelectorAll('[data-sxv]').forEach(x => x.addEventListener('click', () => { const o = odaiList()[+x.dataset.sxv]; if(!o || !o.sx) return; const host = document.createElement('div'); document.body.appendChild(host); MPS.mount(host, o.sx, { title: o.t, big: true, onClose: () => host.remove() }); }));
+  /* ひかる けんばん：おとなの 画面だけ（2026-11-30 けいてぃ「これは大人用だけの機能で」） */
+  b.querySelectorAll('[data-sxf]').forEach(x => x.addEventListener('click', () => { const o = odaiList()[+x.dataset.sxf]; if(!o || !o.sx || !isAdult()) return; MPS.fall(o.sx, { title: stOdaiTitle(o) }); }));
   b.querySelectorAll('[data-kz]').forEach(x => x.addEventListener('click', () => {
     const box = b.querySelector(`[data-kzbox="${x.dataset.kz}"]`), o = odaiList()[+x.dataset.kz];
     if(box.innerHTML){ kzStop(); box.innerHTML = ''; x.innerHTML = ti('eye', 16) + '譜例を見る'; return; }
@@ -21981,7 +21983,212 @@ const MPS = (() => {
     if(cl) cl.addEventListener('click', () => { stop(); if(opt.onClose) opt.onClose(); });
     return { stop, osmd };
   }
-  return { mount, encode, decode, readFile, info, minify, loadLib, fixJumps };
+  /* ---------- ひかる けんばん（おとなの 画面だけ・2026-11-30） ----------
+     けいてぃ（11/30）「MusicXMLを入れたら、生徒用の画面ではこのように光る機能をつくってほしい（手はでなくていい）。これは大人用だけの機能で」
+     ・上から 音の ぼうが ふってきて、けんばんに とどいた ところで 鍵が 光る（みぎて＝あか・ひだりて＝あお）
+     ・音の ならびは「きいてみる」と 同じ timeline()（くりかえし・D.C. の とおり）
+     ・はやさ・て（りょうて／みぎて／ひだりて）・音を 出す／出さない・とちゅうから（下の バーを タップ） */
+  const FALL_CSS = `.mpf{position:fixed;inset:0;z-index:9100;background:#10161E;color:#fff;display:flex;flex-direction:column;font-family:inherit;-webkit-user-select:none;user-select:none}
+  .mpf .fTop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:calc(10px + env(safe-area-inset-top)) 14px 8px;background:#16202B;border-bottom:1px solid rgba(255,255,255,.08)}
+  .mpf .fTtl{font-weight:800;font-size:15px;margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
+  .mpf button{font:inherit;font-weight:700;font-size:13px;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 13px;cursor:pointer;line-height:1.1}
+  .mpf button:active{transform:translateY(1px)}
+  .mpf .fPlay{background:#E2705A;border-color:#E2705A;font-size:15px;padding:8px 18px;min-width:96px}
+  .mpf .fPlay.on{background:#fff;color:#16202B;border-color:#fff}
+  .mpf .seg{display:inline-flex;border:1px solid rgba(255,255,255,.18);border-radius:999px;overflow:hidden}
+  .mpf .seg button{border:0;border-radius:0;background:transparent;padding:7px 10px}
+  .mpf .seg button+button{border-left:1px solid rgba(255,255,255,.14)}
+  .mpf .seg button.on{background:#FFD54A;color:#16202B}
+  .mpf .fStage{position:relative;flex:1;min-height:0}
+  .mpf canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .mpf .fMsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-weight:700;color:#C9D3DC;padding:20px;line-height:1.8}
+  .mpf .fSeek{height:26px;padding:0 14px calc(4px + env(safe-area-inset-bottom));background:#16202B;display:flex;align-items:center;gap:10px;font-size:12px;color:#AFBBC6;font-variant-numeric:tabular-nums}
+  .mpf .fBar{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.14);position:relative;cursor:pointer}
+  .mpf .fBar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#FFD54A}
+  .mpf .fHint{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(0,0,0,.55);padding:6px 12px;border-radius:999px;font-size:12px;color:#E6ECF1;white-space:nowrap;pointer-events:none}
+  .mpf .fKey{display:inline-flex;gap:10px;font-size:12px;color:#C9D3DC}
+  .mpf .fKey i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+  @media (max-width:920px){.mpf .fKey{display:none!important}.mpf .fTop{gap:6px;padding:calc(6px + env(safe-area-inset-top)) 10px 6px}.mpf button{padding:6px 10px;font-size:12.5px}.mpf .seg button{padding:6px 8px}.mpf .fPlay{min-width:84px;font-size:14px;padding:7px 14px}.mpf .fTtl{max-width:30vw;font-size:14px}}
+  @media (max-height:460px){.mpf .fTtl{display:none}}`;
+  function fallCss(){ if(document.getElementById('mpfCss')) return; const s = document.createElement('style'); s.id = 'mpfCss'; s.textContent = FALL_CSS; document.head.appendChild(s); }
+  /* 楽譜を 見えない ところで よみこんで、音の ならびだけ もらう */
+  async function prepNotes(xml){
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-20000px;top:0;width:900px;height:600px;overflow:hidden;visibility:hidden;pointer-events:none';
+    document.body.appendChild(host);
+    try{
+      const osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, { autoResize: false, backend: 'svg', drawTitle: false, drawSubtitle: false, drawComposer: false, drawLyricist: false, drawCredits: false, drawPartNames: false });
+      if(!/^\s*<\?xml/.test(xml)) xml = '<?xml version="1.0" encoding="UTF-8"?>' + xml;
+      await osmd.load(fixJumps(xml)); osmd.render();
+      const ev = timeline(osmd), bpm = bpmOf(osmd), nStaff = staffCount(osmd);
+      const notes = [];
+      ev.forEach(e => e.notes.forEach(n => notes.push({ t: e.t, d: Math.max(n.dur, 1 / 64), m: n.midi, h: nStaff >= 2 && n.staff >= 1 ? 'l' : 'r' })));
+      notes.sort((a, b) => a.t - b.t || a.m - b.m);
+      return { notes, bpm, nStaff };
+    } finally { host.remove(); }
+  }
+  const DOREMI = ['ド', '', 'レ', '', 'ミ', 'ファ', '', 'ソ', '', 'ラ', '', 'シ'];
+  const isBlack = m => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+  async function fall(xmlOrSx, opt = {}){
+    fallCss();
+    const box = document.createElement('div'); box.className = 'mpf';
+    box.innerHTML = `<div class="fTop"><div class="fTtl">${(opt.title || '').replace(/[<>&]/g, '')}</div>
+      <button type="button" class="fPlay">▶ 再生</button>
+      <button type="button" class="fTopB">はじめから</button>
+      <span class="seg fSpd"><button type="button" data-s="0.5">0.5倍</button><button type="button" data-s="0.75" class="on">0.75倍</button><button type="button" data-s="1">1倍</button></span>
+      <span class="seg fHand"><button type="button" data-h="b" class="on">両手</button><button type="button" data-h="r">右手</button><button type="button" data-h="l">左手</button></span>
+      <button type="button" class="fSnd">音 あり</button>
+      <span class="fKey"><span><i style="background:${COL.r}"></i>右手</span><span><i style="background:${COL.l}"></i>左手</span></span>
+      <button type="button" class="fClose">とじる</button></div>
+      <div class="fStage"><canvas></canvas><div class="fMsg">楽譜を読みこんでいます…</div></div>
+      <div class="fSeek"><span class="fNow">0:00</span><div class="fBar"><i></i></div><span class="fEnd">0:00</span></div>`;
+    document.body.appendChild(box);
+    const $q = s => box.querySelector(s), msg = $q('.fMsg'), cv = $q('canvas'), cx = cv.getContext('2d');
+    let alive = true, playing = false, raf = 0, pos = 0, startT = 0, spd = 0.75, hand = 'b', snd = true;
+    let data = null, lo = 60, hi = 72, keys = [], whiteW = 10, W = 0, H = 0, dpr = 1, total = 1;
+    const close = () => { alive = false; stopPlay(); removeEventListener('resize', fit); box.remove(); if(opt.onClose) opt.onClose(); };
+    $q('.fClose').addEventListener('click', close);
+    try{
+      const xml = typeof xmlOrSx === 'string' ? xmlOrSx : await decode(xmlOrSx);
+      await loadLib();
+      data = await prepNotes(xml);
+    }catch(e){ msg.textContent = 'この楽譜は読みこめませんでした（MusicXML をたしかめてください）'; return { stop: close }; }
+    if(!alive) return { stop(){} };
+    if(!data.notes.length){ msg.textContent = 'この楽譜には、ひく音が見つかりませんでした'; return { stop: close }; }
+    msg.remove();
+    if(data.nStaff < 2){ $q('.fHand').style.display = 'none'; $q('.fKey').style.display = 'none'; }
+    /* けんばんの はんい：つかう 音の まわりを、ドから シまで（2オクターブ 以上） */
+    const ms = data.notes.map(n => n.m);
+    lo = Math.min(...ms); hi = Math.max(...ms);
+    lo = lo - ((lo % 12) + 12) % 12; hi = hi + (11 - ((hi % 12) + 12) % 12);
+    while(hi - lo + 1 < 24){ if((hi - lo) % 24 < 12 && lo > 36) lo -= 12; else hi += 12; }
+    const sw = () => 240 / data.bpm / spd;   /* 全音符 1つの 秒 */
+    const last = data.notes.reduce((a, n) => Math.max(a, n.t + n.d), 0);
+    const show = n => hand === 'b' || data.nStaff < 2 || n.h === hand;
+    const LEAD = 2.2;   /* はじめに ぼうが ふってくる 時間（秒） */
+    const timeNow = () => playing ? (audio().currentTime - startT) : pos;   /* 秒（曲の はじめ＝0） */
+    function layout(){
+      keys = []; let wi = 0;
+      for(let m = lo; m <= hi; m++) if(!isBlack(m)) wi++;
+      whiteW = W / wi; wi = 0;
+      for(let m = lo; m <= hi; m++){
+        if(!isBlack(m)){ keys[m] = { x: wi * whiteW, w: whiteW, b: false }; wi++; }
+        else { const bw = whiteW * 0.62; keys[m] = { x: wi * whiteW - bw / 2, w: bw, b: true }; }
+      }
+    }
+    function fit(){
+      const r = cv.getBoundingClientRect(); dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cx.setTransform(dpr, 0, 0, dpr, 0, 0); layout(); draw();
+      const hint = $q('.fHint');
+      if(H > W && whiteW < 22){ if(!hint){ const h = document.createElement('div'); h.className = 'fHint'; h.textContent = 'よこ向きにすると、けんばんが大きくなります'; $q('.fStage').appendChild(h); } }
+      else if(hint) hint.remove();
+    }
+    const rr = (x, y, w, h, r) => { r = Math.max(0, Math.min(r, w / 2, h / 2)); cx.beginPath(); cx.moveTo(x + r, y); cx.arcTo(x + w, y, x + w, y + h, r); cx.arcTo(x + w, y + h, x, y + h, r); cx.arcTo(x, y + h, x, y, r); cx.arcTo(x, y, x + w, y, r); cx.closePath(); };
+    const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16); const f = c => Math.max(0, Math.min(255, Math.round(c * k))); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; };
+    function draw(){
+      if(!W) return;
+      const now = timeNow(), s = sw();
+      const kbH = Math.max(64, Math.min(160, H * 0.22, whiteW * 6.2)), hitY = H - kbH;
+      const pps = hitY / 3.0;   /* 3秒ぶんを 上から 下まで */
+      /* うしろ */
+      const bg = cx.createLinearGradient(0, 0, 0, hitY); bg.addColorStop(0, '#0E141B'); bg.addColorStop(1, '#1A2430');
+      cx.fillStyle = bg; cx.fillRect(0, 0, W, hitY);
+      for(let m = lo; m <= hi; m++){ const pc = ((m % 12) + 12) % 12; if(pc === 0 || pc === 5){ const k = keys[m]; cx.fillStyle = pc === 0 ? 'rgba(255,255,255,.10)' : 'rgba(255,255,255,.05)'; cx.fillRect(Math.round(k.x), 0, 1, hitY); } }
+      /* ぼう */
+      const active = {};
+      cx.save(); cx.beginPath(); cx.rect(0, 0, W, hitY); cx.clip();
+      for(const n of data.notes){
+        if(!show(n)) continue;
+        const t0 = n.t * s, t1 = (n.t + n.d) * s;
+        if(t0 - now > 3.2) break;
+        if(t1 < now) continue;
+        const k = keys[n.m]; if(!k) continue;
+        const yb = hitY - (t0 - now) * pps, yt = hitY - (t1 - now) * pps;
+        const col = n.h === 'l' ? COL.l : COL.r, pad = k.b ? 1 : 2.5;
+        const g = cx.createLinearGradient(k.x, 0, k.x + k.w, 0); g.addColorStop(0, shade(col, k.b ? 0.8 : 1.1)); g.addColorStop(1, shade(col, k.b ? 0.62 : 0.85));
+        cx.fillStyle = g; rr(k.x + pad, yt + 1, k.w - pad * 2, Math.max(4, yb - yt - 2), Math.min(6, k.w / 3)); cx.fill();
+        cx.strokeStyle = 'rgba(255,255,255,.35)'; cx.lineWidth = 1; cx.stroke();
+        if(t0 <= now && now < t1) active[n.m] = col;
+      }
+      cx.restore();
+      /* とどく ところの 光 */
+      const glow = cx.createLinearGradient(0, hitY - 14, 0, hitY); glow.addColorStop(0, 'rgba(255,213,74,0)'); glow.addColorStop(1, 'rgba(255,213,74,.28)');
+      cx.fillStyle = glow; cx.fillRect(0, hitY - 14, W, 14);
+      Object.keys(active).forEach(m => { const k = keys[m], col = active[m]; const gg = cx.createRadialGradient(k.x + k.w / 2, hitY, 2, k.x + k.w / 2, hitY, k.w * 1.6); gg.addColorStop(0, col); gg.addColorStop(1, 'rgba(0,0,0,0)'); cx.globalAlpha = 0.7; cx.fillStyle = gg; cx.fillRect(k.x - k.w * 1.6, hitY - k.w * 1.6, k.w * 4.2, k.w * 1.6); cx.globalAlpha = 1; });
+      /* けんばん */
+      cx.fillStyle = '#0A0E13'; cx.fillRect(0, hitY, W, kbH);
+      const bh = kbH * 0.62, fs = Math.max(9, Math.min(14, whiteW * 0.42));
+      for(let m = lo; m <= hi; m++){
+        const k = keys[m]; if(k.b) continue;
+        const on = active[m];
+        cx.fillStyle = on || '#FAF7F0'; rr(k.x + 1, hitY + 2, k.w - 2, kbH - 4, 4); cx.fill();
+        if(!on){ const sh = cx.createLinearGradient(0, hitY, 0, hitY + kbH); sh.addColorStop(0, 'rgba(0,0,0,.18)'); sh.addColorStop(0.12, 'rgba(0,0,0,0)'); cx.fillStyle = sh; rr(k.x + 1, hitY + 2, k.w - 2, kbH - 4, 4); cx.fill(); }
+        const pc = ((m % 12) + 12) % 12;
+        if(whiteW >= 13){
+          cx.font = `700 ${fs}px "Zen Maru Gothic", sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'alphabetic';
+          cx.fillStyle = on ? '#fff' : (pc === 0 ? '#3B2A22' : '#8A7A6E');
+          cx.fillText(DOREMI[pc], k.x + k.w / 2, hitY + kbH - 10);
+        }
+        if(m === 60){ cx.fillStyle = on ? '#fff' : '#E2705A'; cx.beginPath(); cx.arc(k.x + k.w / 2, hitY + kbH - 10 - fs - 6, 3, 0, Math.PI * 2); cx.fill(); }
+      }
+      for(let m = lo; m <= hi; m++){
+        const k = keys[m]; if(!k.b) continue;
+        const on = active[m];
+        cx.fillStyle = on || '#1B1F25'; rr(k.x, hitY, k.w, bh, 3); cx.fill();
+        if(!on){ cx.fillStyle = 'rgba(255,255,255,.10)'; rr(k.x + k.w * 0.18, hitY + 2, k.w * 0.64, bh * 0.82, 2); cx.fill(); }
+      }
+      cx.fillStyle = 'rgba(255,213,74,.9)'; cx.fillRect(0, hitY, W, 2);
+      /* じかん */
+      total = last * s;
+      const tt = Math.max(0, Math.min(total, now)), fm = x => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+      $q('.fBar i').style.width = (tt / total * 100).toFixed(2) + '%'; $q('.fNow').textContent = fm(tt); $q('.fEnd').textContent = fm(total);
+    }
+    /* 音 */
+    let gainNode = null;
+    function stopPlay(){
+      if(playing) pos = timeNow();
+      playing = false; cancelAnimationFrame(raf);
+      const b = $q('.fPlay'); if(b){ b.classList.remove('on'); b.textContent = '▶ 再生'; }
+      if(gainNode){ const old = gainNode; gainNode = null; try{ old.gain.setTargetAtTime(0.0001, ac.currentTime, 0.03); setTimeout(() => old.disconnect(), 400); }catch(e){} }
+    }
+    function startPlay(){
+      audio();
+      if(pos >= total - 0.01) pos = -LEAD;
+      playing = true; const b = $q('.fPlay'); b.classList.add('on'); b.textContent = '❚❚ 止める';
+      startT = ac.currentTime + 0.08 - pos;
+      if(snd){
+        gainNode = ac.createGain(); gainNode.gain.value = 1; gainNode.connect(master);
+        const keep = master; master = gainNode;   /* tone() は master に つなぐので、いっとき ここへ */
+        const s = sw();
+        data.notes.forEach(n => { if(!show(n)) return; const t0 = n.t * s; if(t0 < pos - 0.01) return; tone(n.m, startT + t0, n.d * s); });
+        master = keep;
+      }
+      const loop = () => {
+        if(!playing || !alive) return;
+        draw();
+        if(timeNow() > total + 0.8){ stopPlay(); pos = total; draw(); $q('.fPlay').textContent = '▶ もういちど'; return; }
+        raf = requestAnimationFrame(loop);
+      };
+      raf = requestAnimationFrame(loop);
+    }
+    const restart = () => { if(playing){ stopPlay(); startPlay(); } else draw(); };
+    $q('.fPlay').addEventListener('click', () => { if(playing) stopPlay(); else startPlay(); });
+    $q('.fTopB').addEventListener('click', () => { const was = playing; stopPlay(); pos = -LEAD; draw(); if(was) startPlay(); });
+    box.querySelectorAll('.fSpd button').forEach(b => b.addEventListener('click', () => {
+      const old = sw(), now = playing ? timeNow() : pos;
+      box.querySelectorAll('.fSpd button').forEach(x => x.classList.toggle('on', x === b)); spd = +b.dataset.s;
+      const was = playing; stopPlay(); pos = now / old * sw(); draw(); if(was) startPlay();
+    }));
+    box.querySelectorAll('.fHand button').forEach(b => b.addEventListener('click', () => { box.querySelectorAll('.fHand button').forEach(x => x.classList.toggle('on', x === b)); hand = b.dataset.h; restart(); }));
+    const sb = $q('.fSnd'); sb.addEventListener('click', () => { snd = !snd; sb.textContent = snd ? '音 あり' : '音 なし'; sb.style.opacity = snd ? '' : '.6'; restart(); });
+    $q('.fBar').addEventListener('click', e => { const r = e.currentTarget.getBoundingClientRect(); const was = playing; stopPlay(); pos = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total; draw(); if(was) startPlay(); });
+    addEventListener('resize', fit);
+    pos = -LEAD; total = last * sw();
+    requestAnimationFrame(fit);
+    return { stop: close };
+  }
+  return { mount, encode, decode, readFile, info, minify, loadLib, fixJumps, fall };
 })();
 
 let MPS_C = null;
