@@ -1478,7 +1478,7 @@ details.adv summary{font-size:12.5px;font-weight:900;color:var(--ink2);cursor:po
     <div id="rsMsg" class="authMsg" role="status"></div>
   </div>
   <div class="legal"><a href="terms.html" target="_blank">利用規約</a>・<a href="privacy.html" target="_blank">プライバシーポリシー</a>・<a href="tokushoho.html" target="_blank">特定商取引法に基づく表記</a></div>
-  <div class="legal verTag">v2026.11.30-1</div>
+  <div class="legal verTag">v2026.12.05-1</div>
 </div>
 
 <!-- 本体 -->
@@ -6481,6 +6481,23 @@ function confState(id, mine){
   const c = pub.filter(l => l.confirmed_at), at = c.map(l => l.confirmed_at).sort().pop() || null;
   return { st: c.length === pub.length ? 'conf' : c.length ? 'part' : 'wait', at };
 }
+/* v2026.12.05-1 同じ子・同じ時刻の 予定が 2つ以上 あるとき、あまった方を 返す（けいてぃ 12/5「重複していれられちゃって、そのあと一括で消すボタンないから、こまっている」）
+   のこす 1つ：公開ずみ → 家庭が 確認ずみ → 先に つくった もの の じゅん */
+function dupLessons(les){
+  const g = {};
+  (les || []).forEach(l => { if(!l || !l.student_id || l.kind === 'open' || l.status !== 'scheduled' || !l.starts_at) return;
+    const k = l.student_id + '|' + Date.parse(l.starts_at) + '|' + (l.kind || ''); (g[k] = g[k] || []).push(l); });
+  const extra = [];
+  Object.values(g).forEach(a => { if(a.length < 2) return;
+    a.sort((p, q) => (q.published ? 1 : 0) - (p.published ? 1 : 0) || (q.confirmed_at ? 1 : 0) - (p.confirmed_at ? 1 : 0) || String(p.created_at || '').localeCompare(String(q.created_at || '')));
+    extra.push(...a.slice(1)); });
+  return extra;
+}
+async function delMany(list, label){
+  let n = 0, ng = 0;
+  for(const l of list){ try{ await DB.delLesson(l.id); n++; }catch(e){ ng++; } if(n && n % 10 === 0) toast(`${label} ${n}/${list.length}`, 1500); }
+  return { n, ng };
+}
 async function viewSched(m){
   const y = schedMonth.getFullYear(), mo = schedMonth.getMonth();
   const [from, to] = monthRange(y, mo);
@@ -6511,6 +6528,9 @@ async function viewSched(m){
       <div class="pl ${mine.length && st3 !== 'done' ? 'now' : mine.length ? 'done' : ''}"><span class="no">${mine.length && st3 === 'done' ? ti('check', 18) : '2'}</span><div class="tx"><b>直す</b><small>${matchMedia('(pointer:coarse)').matches ? '日をタップすると、移動・追加・削除・教室のお休み' : '予定をドラッグしてほかの日へ。日をダブルクリックすると、その日にレッスンを入れられます'}</small></div></div>
       <div class="pl ${st3}"><span class="no">${st3 === 'done' ? ti('check', 18) : '3'}</span><div class="tx"><b>届ける</b><small>${fam.length && !line ? `<span class="nw">公開 ${fam.filter(id => !mine.some(l => l.student_id === id && !l.published)).length}/${fam.length}家庭</span>${confBtn ? '・' + confBtn : ''}` : fam.length ? `<span class="nw">送った ${fam.length - notSent.length - noLine.length}/${fam.length - noLine.length}家庭</span>${changed.length ? `・<em class="nw">変更あり ${changed.length}</em>` : ''}${noLine.length ? `・<span class="nw">LINE未登録 ${noLine.length}</span>` : ''}${confBtn ? '・' + confBtn : ''}` : line ? '家庭ごとに 1通ずつ LINEで' : '保護者のアプリに公開'}</small></div><button class="btn sm g" id="sendBtn" ${fam.length ? '' : 'disabled'}>${ti('send', 18)}届ける</button></div>
     </div>${unpub && mine.length ? `<div class="unpubNote">${ti('eye', 18)}<span>${mo + 1}月の予定は、まだ保護者に見えていません（点線の予定）。直し終わったら「届ける」で公開します。</span></div>` : ''}</div>`;
+  const DUP = dupLessons(les), DRAFTS = mine.filter(l => !l.published && l.status === 'scheduled');
+  if(DUP.length) h += `<div class="unpubNote dupNote" style="align-items:center;background:#FDE9E4;border-color:#F0B8AA">${ti('eye', 18)}<span style="flex:1 1 auto">同じ子・同じ時刻の予定が <b>${DUP.length}件</b> 重なっています。</span><button type="button" class="btn sm g" id="dupDel" style="flex:0 0 auto">重なりをまとめて消す</button></div>`;
+  if(DRAFTS.length) h += `<div style="text-align:right;margin:6px 2px 0"><button type="button" class="linkBtn" id="draftDel">${mo + 1}月の下書き（未公開）${DRAFTS.length}件をまとめて消す</button></div>`;
   const byDay = {};
   les.forEach(l => { const d = localDay(l.starts_at); (byDay[d] = byDay[d] || []).push(l); });
   Object.values(byDay).forEach(a => a.sort((p, q) => p.starts_at.localeCompare(q.starts_at)));
@@ -6611,6 +6631,19 @@ async function viewSched(m){
   $('addTrial').addEventListener('click', () => { const d = selDay(); openLesson(null, 'trial', d, dayTime(d), FLEN); });
   const pz = f => () => { if(PAUSED()){ toast(PAUSED_MSG, 4200); return; } f(); };
   $('genBtn').addEventListener('click', pz(() => generateMonth(y, mo, les)));
+  if($('dupDel')) $('dupDel').addEventListener('click', async () => {
+    if(!confirm(`同じ子・同じ時刻で重なっている予定 ${DUP.length}件を消します。\nそれぞれ1つずつ残します（公開ずみ・家庭が確認ずみの方を残します）。\nよろしいですか？`)) return;
+    $('dupDel').disabled = true; toast('重なりを消しています…', 2000);
+    const r = await delMany(DUP, '消しています');
+    toast(`重なっていた予定を ${r.n}件 消しました${r.ng ? `（消せなかった ${r.ng}件）` : ''}`, 4000); render();
+  });
+  if($('draftDel')) $('draftDel').addEventListener('click', async () => {
+    if(!confirm(`${mo + 1}月の下書き（まだ保護者に見えていない予定）${DRAFTS.length}件を、ぜんぶ消します。\n公開ずみの予定・空き枠・体験は消しません。\n消したものは元に戻せません。よろしいですか？`)) return;
+    if(!confirm(`もう一度たしかめます。${mo + 1}月の下書き ${DRAFTS.length}件を消しますか？`)) return;
+    $('draftDel').disabled = true; toast('下書きを消しています…', 2000);
+    const r = await delMany(DRAFTS, '消しています');
+    toast(`下書きを ${r.n}件 消しました${r.ng ? `（消せなかった ${r.ng}件）` : ''}`, 4000); render();
+  });
   $('sendBtn').addEventListener('click', pz(() => openSendSheet(y, mo, les, linkedStu, sentAt)));
   if($('confBtn')) $('confBtn').addEventListener('click', () => openConfirmList(y, mo, famPub, CONF, line, linkedStu));
   /* お休みモード：たす・つくる・とどける に かぎの しるし */
@@ -6772,6 +6805,15 @@ async function openSendSheet(y, mo, les, linkedStu, sentAt){
   try{ const q = await DB.edge('quota'); if(q && q.ok){ quota = q; draw(); } }catch(e){}
 }
 async function generateMonth(y, mo, existing){
+  /* v2026.12.05-1 二度おし・古い画面のまま おしても、同じ予定が 2つ できないように */
+  if(generateMonth._busy){ toast('いま つくっています…'); return; }
+  generateMonth._busy = true;
+  try{
+    try{ const mr = monthRange(y, mo), fresh = await DB.lessons(mr[0], mr[1]); if(Array.isArray(fresh)) existing = visL(fresh); }catch(e){}
+    await generateMonth0(y, mo, existing);
+  } finally { generateMonth._busy = false; }
+}
+async function generateMonth0(y, mo, existing){
   const closed = new Set((SET && SET.closed_dates) || []);
   const rows = []; const skipped = []; const noReg = [];
   STUV().filter(s => s.active !== false).forEach(s => {
@@ -7564,7 +7606,7 @@ async function viewSettings(m){
       <span class="muted" style="flex:1">「保存」でアプリに反映されます</span><button class="btn g" id="cSave">保存</button></div>
     ${ntCardHTML()}${roomsTeachersHTML(invites)}${calCardHTML()}${DEMO_MULTI ? `<div class="card"><button class="btn w" id="asStaff">${ti('eye', 18)}講師の画面を見てみる（見本）</button></div>` : ''}
     <div class="row" style="justify-content:center;margin-top:8px;gap:18px;flex-wrap:wrap"><button class="linkBtn" id="suShow">${ti('flag', 16)}「はじめの準備」をもう一度出す</button>${DEMO ? '' : `<button class="linkBtn" id="logoutBtn2">${ti('door', 16)}ログアウト</button>`}</div>
-    <div class="verTag">先生の画面 v2026.11.30-1</div>`;
+    <div class="verTag">先生の画面 v2026.12.05-1</div>`;
   m.innerHTML = h;
   $('suShow').addEventListener('click', () => { try{ localStorage.removeItem(SETUP_KEY()); }catch(e){} SETUP_FORCE = true; goTab('today'); });
   /* 保存の バーは なにか かえた ときだけ 出す（あいた すきまや 重なりを ださない） */
